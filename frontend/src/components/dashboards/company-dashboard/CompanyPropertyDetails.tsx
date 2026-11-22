@@ -2,10 +2,11 @@
 import { getMediaUrl } from '../../../utils/mediaUrl.ts';
 import { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { MapPin, Bed, Bath, Square, Eye, AlertTriangle, ArrowLeft, Phone } from 'lucide-react';
+import { MapPin, Bed, Bath, Square, Eye, AlertTriangle, ArrowLeft, Phone, Pencil } from 'lucide-react';
 import CustomerHeader from './CustomerHeader';
 import { useGetMyPropertyQuery } from '../../../redux/housebank.ts';
 import PropertyImageUploader from '../PropertyImageUploader';
+import CompanyEditPropertyModal from './CompanyEditPropertyModal';
 
 function formatNaira(value: number | string | undefined | null) {
   const n = typeof value === 'string' ? parseFloat(value) : value ?? 0;
@@ -50,6 +51,16 @@ const statusExplainer: Record<string, string> = {
   archived: 'Archived. No longer visible in public search.',
 };
 
+interface AssignedRealtor {
+  user_id: number | string;
+  full_name: string;
+  avatar_path?: string | null;
+}
+
+interface PropertyImage {
+  file_path: string;
+}
+
 /**
  * The old page ignored the URL entirely, no :id param existed on its
  * route, so it always rendered the same hardcoded "Rendez House Bay"
@@ -72,6 +83,7 @@ const CompanyPropertyDetailsPage = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [activeImage, setActiveImage] = useState(0);
+  const [editing, setEditing] = useState(false);
 
   const { data: property, isLoading, isError } = useGetMyPropertyQuery(id as string, { skip: !id });
 
@@ -103,12 +115,16 @@ const CompanyPropertyDetailsPage = () => {
     );
   }
 
-  const images: string[] = (property.images || [])
-    .map((img: any) => imageUrl(img.file_path))
+  const images: string[] = ((property.images || []) as PropertyImage[])
+    .map((img) => imageUrl(img.file_path))
     .filter((u: string | null): u is string => !!u);
 
   const realtorName: string | null = property.lister_name || null;
-  const realtorAvatar = imageUrl(property.lister_avatar_path);
+  const assignedRealtors: AssignedRealtor[] = property.realtors?.length
+    ? property.realtors
+    : realtorName
+      ? [{ user_id: property.listed_by_user_id, full_name: realtorName, avatar_path: property.lister_avatar_path }]
+      : [];
 
   return (
     <div className="flex flex-col h-full">
@@ -181,6 +197,16 @@ const CompanyPropertyDetailsPage = () => {
                           <span className="text-sm font-normal text-gray-500">/mo</span>
                         )}
                       </div>
+                      {!['blocked', 'sold', 'rented', 'archived'].includes(property.status) && (
+                        <button
+                          type="button"
+                          onClick={() => setEditing(true)}
+                          className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                        >
+                          <Pencil className="h-4 w-4" />
+                          Edit property
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -236,26 +262,33 @@ const CompanyPropertyDetailsPage = () => {
             {/* Right column */}
             <div className="space-y-6">
               <div className="bg-white rounded-xl p-6 border border-gray-200">
-                <h3 className="text-sm font-semibold text-gray-800 mb-4">Realtor</h3>
-                {realtorName ? (
-                  <div className="flex flex-col items-center text-center">
-                    {realtorAvatar ? (
-                      <img src={realtorAvatar} alt={realtorName} className="w-16 h-16 rounded-full object-cover mb-3" />
-                    ) : (
-                      <div className="w-16 h-16 rounded-full bg-green-700 text-white flex items-center justify-center text-sm font-semibold mb-3">
-                        {initialsFor(realtorName)}
-                      </div>
-                    )}
-                    <p className="text-base font-bold text-gray-900">{realtorName}</p>
-                    {property.lister_phone && (
-                      <a
-                        href={`tel:${property.lister_phone}`}
-                        className="mt-2 inline-flex items-center gap-1.5 text-xs text-gray-500 hover:text-green-700"
-                      >
-                        <Phone className="w-3.5 h-3.5" />
-                        {property.lister_phone}
-                      </a>
-                    )}
+                <h3 className="text-sm font-semibold text-gray-800 mb-4">Assigned realtors</h3>
+                {assignedRealtors.length > 0 ? (
+                  <div className="space-y-4">
+                    {assignedRealtors.map((realtor) => {
+                      const avatar = imageUrl(realtor.avatar_path);
+                      const isPrimary = String(realtor.user_id) === String(property.listed_by_user_id);
+                      return (
+                        <div key={realtor.user_id} className="flex items-center gap-3">
+                          {avatar ? (
+                            <img src={avatar} alt="" className="h-12 w-12 rounded-full object-cover" />
+                          ) : (
+                            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-green-700 text-sm font-semibold text-white">
+                              {initialsFor(realtor.full_name)}
+                            </div>
+                          )}
+                          <div>
+                            <p className="text-sm font-semibold text-gray-900">{realtor.full_name}</p>
+                            {isPrimary && property.lister_phone && (
+                              <a href={`tel:${property.lister_phone}`} className="mt-1 inline-flex items-center gap-1 text-xs text-gray-500 hover:text-green-700">
+                                <Phone className="h-3.5 w-3.5" />
+                                {property.lister_phone}
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 ) : (
                   <p className="text-sm text-gray-500 text-center">Listed directly under your company account.</p>
@@ -293,6 +326,7 @@ const CompanyPropertyDetailsPage = () => {
           </div>
         </div>
       </div>
+      {editing && <CompanyEditPropertyModal property={property} onClose={() => setEditing(false)} />}
     </div>
   );
 };

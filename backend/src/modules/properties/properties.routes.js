@@ -7,7 +7,7 @@ const response = require('../../utils/response');
 const { logger } = require('../../utils/logger');
 const { requireAuth, requireRole } = require('../../middleware/auth');
 const { enforce } = require('../../utils/rateLimiter');
-const { upload, storeImage } = require('../../utils/fileUpload');
+const { uploadPropertyImages, storeImage } = require('../../utils/fileUpload');
 const Property = require('../../models/Property');
 const PropertyImage = require('../../models/PropertyImage');
 const Company = require('../../models/Company');
@@ -28,14 +28,19 @@ const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
  * defense. Without it, agent A could edit agent B's listing just by
  * guessing/incrementing an ID.
  */
-async function authorizeOwnerOrAdmin(req, propertyId) {
+async function authorizeOwnerOrAdmin(req, propertyId, allowCompanyRoster = false) {
   const property = await Property.findById(propertyId);
   if (!property) {
     const err = new Error('Property not found.');
     err.status = 404;
     throw err;
   }
-  if (req.authUser.role !== 'admin' && property.listed_by_user_id !== req.authUser.sub) {
+  let isAuthorized = req.authUser.role === 'admin' || property.listed_by_user_id === req.authUser.sub;
+  if (!isAuthorized && allowCompanyRoster && req.authUser.role === 'company') {
+    const company = await Company.findByUserId(req.authUser.sub);
+    isAuthorized = !!company && property.company_id === company.id;
+  }
+  if (!isAuthorized) {
     logger.security('Blocked IDOR attempt on property', { property_id: propertyId, attempted_by: req.authUser.sub });
     const err = new Error('You do not have permission to modify this property.');
     err.status = 403;
@@ -118,6 +123,7 @@ router.get(
       }
     }
     property.images = await PropertyImage.forProperty(id);
+    property.realtors = await Property.findRealtors(id);
     return response.success(res, property);
   })
 );
@@ -153,6 +159,7 @@ router.get(
     }
     await Property.incrementViews(id);
     property.images = await PropertyImage.forProperty(id);
+    property.realtors = await Property.findRealtors(id);
     return response.success(res, property);
   })
 );
@@ -237,10 +244,10 @@ router.post(
   requireAuth,
   requireRole('agent', 'company'),
   enforce((req) => `property-images:${req.authUser.sub}`, 30, 3600, 'Too many image uploads. Please wait before uploading more.'),
-  upload.array('images', 15),
+  uploadPropertyImages,
   wrap(async (req, res) => {
     const id = Number(req.params.id);
-    await authorizeOwnerOrAdmin(req, id);
+    await authorizeOwnerOrAdmin(req, id, true);
 
     const files = req.files || [];
     if (files.length === 0) {
@@ -271,15 +278,53 @@ router.put(
   requireRole('agent', 'company'),
   wrap(async (req, res) => {
     const id = Number(req.params.id);
-    const property = await authorizeOwnerOrAdmin(req, id);
+    let property;
+    let isCompanyEdit = false;
+    if (req.authUser.role === 'company') {
+      property = await Property.findById(id);
+      if (!property) return response.notFound(res, 'Property not found.');
+      const company = await Company.findByUserId(req.authUser.sub);
+      if (!company || property.company_id !== company.id) {
+        logger.security('Blocked IDOR attempt on company property edit', {
+          property_id: id,
+          attempted_by: req.authUser.sub,
+        });
+        return response.forbidden(res, 'You do not have permission to modify this property.');
+      }
+      isCompanyEdit = true;
+    } else {
+      property = await authorizeOwnerOrAdmin(req, id);
+    }
 
-    const allowed = ['title', 'description', 'price', 'bedrooms', 'bathrooms', 'size_sqm', 'address', 'city', 'state', 'latitude', 'longitude'];
+    const allowed = [
+      ...(isCompanyEdit ? ['property_type_id', 'listing_type'] : []),
+      'title', 'description', 'price', 'bedrooms', 'bathrooms', 'size_sqm',
+      'address', 'city', 'state', 'latitude', 'longitude',
+    ];
     const fields = {};
     for (const key of allowed) {
       if (req.body[key] !== undefined) fields[key] = req.body[key];
     }
+    const v = new Validator(fields);
+    if (isCompanyEdit && fields.property_type_id !== undefined) v.integer('property_type_id');
+    if (isCompanyEdit && fields.listing_type !== undefined) v.in('listing_type', ['sale', 'rent', 'investment']);
+    if (req.body.title !== undefined) v.required('title').max('title', 191);
+    if (req.body.price !== undefined) v.numeric('price').minValue('price', 0);
+    if (req.body.address !== undefined) v.required('address').max('address', 255);
+    if (req.body.city !== undefined) v.required('city').max('city', 100);
+    if (req.body.state !== undefined) v.required('state').max('state', 100);
+    if (v.fails()) return response.validationError(res, v.errors());
     if (Object.keys(fields).length === 0) {
       return response.validationError(res, { _: ['No updatable fields provided.'] });
+    }
+    if (fields.property_type_id !== undefined) fields.property_type_id = Number(fields.property_type_id);
+
+    // A company edits its own listings directly, including listings
+    // currently assigned to one of its realtors.
+    if (isCompanyEdit && !['blocked', 'sold', 'rented', 'archived'].includes(property.status)) {
+      await Property.updateFields(id, fields);
+      await Property.approve(id, req.authUser.sub);
+      return response.success(res, null, 'Property updated and approved.');
     }
 
     // Any edit to a previously approved listing by a company-attached
@@ -434,7 +479,6 @@ router.patch(
     }
 
     const targetAgentId = req.body.agent_user_id ? Number(req.body.agent_user_id) : null;
-    let newListerId = company.user_id;
 
     if (targetAgentId) {
       const agentProfile = await AgentProfile.findByUserId(targetAgentId);
@@ -443,12 +487,59 @@ router.patch(
           agent_user_id: ['That agent is not currently on your roster.'],
         });
       }
-      newListerId = targetAgentId;
     }
 
-    await Property.updateFields(id, { listed_by_user_id: newListerId });
-    logger.info('Property reassigned', { property_id: id, to_user_id: newListerId, by: req.authUser.sub });
+    await Property.setRealtors(id, targetAgentId ? [targetAgentId] : [], company.user_id);
+    logger.info('Property reassigned', { property_id: id, to_user_id: targetAgentId || company.user_id, by: req.authUser.sub });
     return response.success(res, null, 'Property reassigned.');
+  })
+);
+
+/** PATCH /properties/:id/realtors (company only) — replace assigned realtors. */
+router.patch(
+  '/:id/realtors',
+  requireAuth,
+  requireRole('company'),
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const property = await Property.findById(id);
+    if (!property) return response.notFound(res, 'Property not found.');
+
+    const company = await Company.findByUserId(req.authUser.sub);
+    if (!company || property.company_id !== company.id) {
+      logger.security('Blocked IDOR attempt on property realtor assignment', {
+        property_id: id,
+        attempted_by: req.authUser.sub,
+      });
+      return response.forbidden(res, 'You do not have permission to assign realtors to this property.');
+    }
+
+    const suppliedIds = req.body.agent_user_ids;
+    if (
+      !Array.isArray(suppliedIds) ||
+      suppliedIds.some((agentId) => !Number.isSafeInteger(Number(agentId)) || Number(agentId) < 1)
+    ) {
+      return response.validationError(res, {
+        agent_user_ids: ['Choose zero or more realtors from your active roster.'],
+      });
+    }
+
+    const agentIds = suppliedIds.map(Number);
+    if (new Set(agentIds).size !== agentIds.length) {
+      return response.validationError(res, { agent_user_ids: ['A realtor can only be selected once.'] });
+    }
+
+    for (const agentId of agentIds) {
+      const agent = await AgentProfile.findByUserId(agentId);
+      if (!agent || agent.company_id !== company.id) {
+        return response.validationError(res, {
+          agent_user_ids: ['Every selected realtor must be on your active roster.'],
+        });
+      }
+    }
+
+    await Property.setRealtors(id, agentIds, company.user_id);
+    return response.success(res, null, 'Property realtors updated.');
   })
 );
 

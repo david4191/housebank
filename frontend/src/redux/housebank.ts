@@ -258,6 +258,17 @@ export const houseBankApi = createApi({
       invalidatesTags: (_result, _error, { id }) => [{ type: 'property', id }, 'properties'],
     }),
 
+    setPropertyRealtors: builder.mutation<null, { id: number | string; agent_user_ids: number[] }>({
+      query: ({ id, agent_user_ids }) => ({
+        url: `properties/${id}/realtors`,
+        method: 'PATCH',
+        body: { agent_user_ids },
+      }),
+      transformResponse: (response: Envelope) => response.data,
+      transformErrorResponse: (response) => response.data as Envelope,
+      invalidatesTags: (_result, _error, { id }) => [{ type: 'property', id }, 'properties'],
+    }),
+
     deleteProperty: builder.mutation<null, number | string>({
       query: (id) => ({ url: `properties/${id}`, method: 'DELETE' }),
       transformResponse: (response: Envelope) => response.data,
@@ -1288,7 +1299,7 @@ export const houseBankApi = createApi({
       }),
       transformResponse: (response: Envelope) => response.data,
       transformErrorResponse: (response) => response.data as Envelope,
-      invalidatesTags: ['properties'],
+      invalidatesTags: (_result, _error, { id }) => [{ type: 'property', id }, 'properties'],
     }),
   }),
 });
@@ -1318,6 +1329,7 @@ export const {
   useCreatePropertyMutation,
   useUploadPropertyImagesMutation,
   useUpdatePropertyMutation,
+  useSetPropertyRealtorsMutation,
   useDeletePropertyMutation,
   useGetPendingPropertiesQuery,
   useApprovePropertyMutation,

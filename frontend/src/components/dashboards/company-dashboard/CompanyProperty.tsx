@@ -159,6 +159,7 @@ const CompanyPropertyPager = () => {
         p.title?.toLowerCase().includes(q) ||
         p.address?.toLowerCase().includes(q) ||
         p.city?.toLowerCase().includes(q) ||
+        p.assigned_realtor_names?.toLowerCase().includes(q) ||
         p.lister_name?.toLowerCase().includes(q);
       return matchesTab && matchesSearch;
     });
@@ -231,7 +232,7 @@ const CompanyPropertyPager = () => {
                 <thead className="bg-gray-50 border-b border-gray-200">
                   <tr>
                     <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Property</th>
-                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Realtor</th>
+                    <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Realtors</th>
                     <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Address</th>
                     <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Price</th>
                     <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date Listed</th>
@@ -257,7 +258,7 @@ const CompanyPropertyPager = () => {
                           </div>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
-                          <span className="text-sm text-gray-700">{property.lister_name || 'Your company'}</span>
+                          <span className="text-sm text-gray-700">{property.assigned_realtor_names || property.lister_name || 'Your company'}</span>
                         </td>
                         <td className="px-6 py-4">
                           <span className="text-sm text-gray-900 max-w-xs block truncate">{property.address}, {property.city}</span>

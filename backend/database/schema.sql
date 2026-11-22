@@ -341,6 +341,16 @@ CREATE TABLE property_images (
     INDEX idx_property_images_property (property_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE property_realtors (
+    property_id     BIGINT UNSIGNED NOT NULL,
+    agent_user_id   BIGINT UNSIGNED NOT NULL,
+    created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (property_id, agent_user_id),
+    CONSTRAINT fk_property_realtors_property FOREIGN KEY (property_id) REFERENCES properties(id) ON DELETE CASCADE,
+    CONSTRAINT fk_property_realtors_agent FOREIGN KEY (agent_user_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_property_realtors_agent (agent_user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE property_documents (
     id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     property_id     BIGINT UNSIGNED NOT NULL,

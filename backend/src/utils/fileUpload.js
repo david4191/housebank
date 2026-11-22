@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const multer = require('multer');
-const Jimp = require('jimp');
+const sharp = require('sharp');
 const { env } = require('../config/env');
 const { logger } = require('./logger');
 
@@ -42,6 +42,24 @@ const upload = multer({
   limits: { fileSize: env.UPLOAD_MAX_SIZE, files: 15 },
 });
 
+const PROPERTY_IMAGE_MAX_SIZE = 2 * 1024 * 1024;
+const propertyImageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: PROPERTY_IMAGE_MAX_SIZE, files: 15 },
+}).array('images', 15);
+
+function uploadPropertyImages(req, res, next) {
+  propertyImageUpload(req, res, (err) => {
+    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+      const validationError = new Error('Each property image must be 2 MB or smaller.');
+      validationError.status = 422;
+      validationError.field = 'images';
+      return next(validationError);
+    }
+    return next(err);
+  });
+}
+
 function randomFilename(ext) {
   return `${crypto.randomBytes(16).toString('hex')}.${ext}`;
 }
@@ -52,7 +70,7 @@ function extForMime(mime) {
 
 /**
  * Store a PUBLIC image (property photo, avatar, company logo).
- * Re-encodes through Jimp, which decodes and re-draws the pixel data —
+ * Re-encodes through sharp, which decodes and re-draws the pixel data —
  * anything in the original file that isn't genuine image data (a
  * polyglot payload, embedded script, malformed trailer bytes) does not
  * survive the round trip. Also caps dimensions so a 40MP phone photo
@@ -72,37 +90,31 @@ async function storeImage(buffer, subfolder) {
     throw err;
   }
 
-  let image;
+  const outputExt = detected.mime === 'image/png' ? 'png' : 'jpg';
+  const filename = randomFilename(outputExt);
+  const destDir = path.join(PUBLIC_ROOT, 'uploads', subfolder);
+  const destPath = path.join(destDir, filename);
+
+  let outputBuffer;
   try {
-    image = await Jimp.read(buffer);
-  } catch (e) {
+    const image = sharp(buffer, { limitInputPixels: 100_000_000 }).rotate().resize({
+      width: 2000,
+      height: 2000,
+      fit: 'inside',
+      withoutEnlargement: true,
+    });
+    outputBuffer = detected.mime === 'image/png'
+      ? await image.png().toBuffer()
+      : await image.jpeg({ quality: 85 }).toBuffer();
+  } catch {
     const err = new Error('Uploaded file is not a valid image.');
     err.status = 422;
     err.field = 'file';
     throw err;
   }
 
-  const MAX_DIMENSION = 2000;
-  if (image.bitmap.width > MAX_DIMENSION || image.bitmap.height > MAX_DIMENSION) {
-    image.scaleToFit(MAX_DIMENSION, MAX_DIMENSION);
-  }
-
-  // Jimp (via its pure-JS webp decoder) can READ webp, but can only WRITE
-  // jpeg or png — so png stays png, everything else (jpeg, webp) is
-  // normalized to jpeg on the way out. That's a fine tradeoff: it's the
-  // re-encode step that matters for security, not preserving webp specifically.
-  const outputMime = detected.mime === 'image/png' ? Jimp.MIME_PNG : Jimp.MIME_JPEG;
-  const outputExt = outputMime === Jimp.MIME_PNG ? 'png' : 'jpg';
-  if (outputMime === Jimp.MIME_JPEG) {
-    image.quality(85);
-  }
-
-  const filename = randomFilename(outputExt);
-  const destDir = path.join(PUBLIC_ROOT, 'uploads', subfolder);
   fs.mkdirSync(destDir, { recursive: true });
-  const destPath = path.join(destDir, filename);
-
-  await image.writeAsync(destPath);
+  fs.writeFileSync(destPath, outputBuffer, { mode: 0o644 });
   fs.chmodSync(destPath, 0o644);
 
   return path.posix.join('uploads', subfolder, filename);
@@ -140,4 +152,4 @@ async function storeDocument(buffer, subfolder) {
   return destPath;
 }
 
-module.exports = { upload, storeImage, storeDocument, STORAGE_ROOT };
+module.exports = { upload, uploadPropertyImages, storeImage, storeDocument, STORAGE_ROOT };

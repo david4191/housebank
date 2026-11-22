@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
-const { pool } = require('../config/db');
+const { pool, withTransaction } = require('../config/db');
 
 function slugify(title) {
   const base = title
@@ -152,6 +152,10 @@ async function searchApproved(filters, page, perPage) {
 async function findByListerId(userId, status, companyId = null) {
   let sql = `SELECT p.*, pt.name AS property_type_name, ap.full_name AS lister_name,
                     c.verification_status AS company_verification_status,
+                    (SELECT GROUP_CONCAT(assigned.full_name ORDER BY assigned.full_name SEPARATOR ', ')
+                     FROM property_realtors pr
+                     JOIN agent_profiles assigned ON assigned.user_id = pr.agent_user_id
+                     WHERE pr.property_id = p.id) AS assigned_realtor_names,
                     (SELECT file_path FROM property_images pi WHERE pi.property_id = p.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1) AS cover_image
              FROM properties p
              JOIN property_types pt ON pt.id = p.property_type_id
@@ -172,6 +176,36 @@ async function findByListerId(userId, status, companyId = null) {
 
   const [rows] = await pool.execute(sql, params);
   return rows;
+}
+
+async function findRealtors(propertyId) {
+  const [rows] = await pool.execute(
+    `SELECT ap.user_id, ap.full_name, ap.avatar_path
+     FROM property_realtors pr
+     JOIN agent_profiles ap ON ap.user_id = pr.agent_user_id
+     WHERE pr.property_id = ?
+     ORDER BY ap.full_name ASC`,
+    [propertyId]
+  );
+  return rows;
+}
+
+async function setRealtors(propertyId, agentUserIds, companyUserId) {
+  await withTransaction(async (connection) => {
+    await connection.execute(
+      'UPDATE properties SET listed_by_user_id = ? WHERE id = ?',
+      [agentUserIds[0] || companyUserId, propertyId]
+    );
+    await connection.execute('DELETE FROM property_realtors WHERE property_id = ?', [propertyId]);
+    if (agentUserIds.length > 0) {
+      const placeholders = agentUserIds.map(() => '(?, ?)').join(', ');
+      const values = agentUserIds.flatMap((agentUserId) => [propertyId, agentUserId]);
+      await connection.execute(
+        `INSERT INTO property_realtors (property_id, agent_user_id) VALUES ${placeholders}`,
+        values
+      );
+    }
+  });
 }
 
 async function findPending(page, perPage) {
@@ -380,6 +414,8 @@ module.exports = {
   findById,
   searchApproved,
   findByListerId,
+  findRealtors,
+  setRealtors,
   findPending,
   findPendingCompanyReview,
   findAllForAdmin,

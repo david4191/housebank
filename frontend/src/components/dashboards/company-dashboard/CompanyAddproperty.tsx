@@ -9,8 +9,11 @@ import {
   useCreatePropertyMutation,
   useUploadPropertyImagesMutation,
   useGetMyCompanyAgentsQuery,
-  useReassignPropertyAgentMutation,
+  useSetPropertyRealtorsMutation,
 } from '../../../redux/housebank.ts';
+
+const MAX_PROPERTY_IMAGE_SIZE = 2 * 1024 * 1024;
+const ALLOWED_IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp']);
 
 interface ImageSlot {
   file: File | null;
@@ -51,10 +54,9 @@ type Step = 'form' | 'assign' | 'success' | 'error';
  * agents use (see agent-dashboard/AddProperty.tsx, same fields, same
  * useCreatePropertyMutation/useUploadPropertyImagesMutation calls),
  * Step 2 offers this company's actual roster (useGetMyCompanyAgentsQuery)
- * to hand the new listing to via the reassign-agent endpoint, or lets
- * it stay with the company account when the roster is empty or no one
- * is picked, and Step 3 confirms with the property that was actually
- * created, no fabricated preview.
+ * to assign one or more realtors, or leaves the listing under the company
+ * account when none are picked. Step 3 confirms the property that was
+ * actually created, no fabricated preview.
  */
 const CompanyAddPropertyCreate = () => {
   const navigate = useNavigate();
@@ -62,7 +64,7 @@ const CompanyAddPropertyCreate = () => {
   const [createProperty, { isLoading: creating }] = useCreatePropertyMutation();
   const [uploadImages, { isLoading: uploadingImages }] = useUploadPropertyImagesMutation();
   const { data: roster, isLoading: rosterLoading } = useGetMyCompanyAgentsQuery();
-  const [reassignAgent, { isLoading: assigning }] = useReassignPropertyAgentMutation();
+  const [setPropertyRealtors, { isLoading: assigning }] = useSetPropertyRealtorsMutation();
 
   const [step, setStep] = useState<Step>('form');
   const [createdId, setCreatedId] = useState<number | string | null>(null);
@@ -89,7 +91,7 @@ const CompanyAddPropertyCreate = () => {
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [photoUploadError, setPhotoUploadError] = useState<string | null>(null);
-  const [selectedAgentId, setSelectedAgentId] = useState<number | null>(null);
+  const [selectedAgentIds, setSelectedAgentIds] = useState<number[]>([]);
   const [assignError, setAssignError] = useState<string | null>(null);
 
   const mainImageInputRef = useRef<HTMLInputElement | null>(null);
@@ -99,14 +101,37 @@ const CompanyAddPropertyCreate = () => {
     useRef<HTMLInputElement | null>(null),
   ];
 
+  const validateImage = (file: File) => {
+    const extension = file.name.split('.').pop()?.toLowerCase();
+    if (!extension || !ALLOWED_IMAGE_EXTENSIONS.has(extension)) return 'Choose a JPG, PNG, or WEBP image.';
+    if (file.size > MAX_PROPERTY_IMAGE_SIZE) return 'Each image must be 2 MB or smaller.';
+    return null;
+  };
+
   const onMainImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) setMainImage({ file, preview: URL.createObjectURL(file) });
+    if (file) {
+      const error = validateImage(file);
+      if (error) {
+        setPhotoUploadError(error);
+        e.target.value = '';
+        return;
+      }
+      setPhotoUploadError(null);
+      setMainImage({ file, preview: URL.createObjectURL(file) });
+    }
   };
 
   const onAdditionalImageChange = (e: React.ChangeEvent<HTMLInputElement>, index: number) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const error = validateImage(file);
+    if (error) {
+      setPhotoUploadError(error);
+      e.target.value = '';
+      return;
+    }
+    setPhotoUploadError(null);
     setAdditionalImages((prev) => {
       const updated = [...prev];
       updated[index] = { file, preview: URL.createObjectURL(file) };
@@ -114,18 +139,24 @@ const CompanyAddPropertyCreate = () => {
     });
   };
 
-  const removeMainImage = () => setMainImage({ file: null, preview: null });
-  const removeAdditionalImage = (index: number) =>
+  const removeMainImage = () => {
+    setMainImage({ file: null, preview: null });
+    setPhotoUploadError(null);
+  };
+  const removeAdditionalImage = (index: number) => {
+    setPhotoUploadError(null);
     setAdditionalImages((prev) => {
       const updated = [...prev];
       updated[index] = { file: null, preview: null };
       return updated;
     });
+  };
 
   const fieldError = (field: string) => errors[field]?.[0];
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (photoUploadError) return;
     setErrors({});
     setSubmitError(null);
 
@@ -161,6 +192,8 @@ const CompanyAddPropertyCreate = () => {
       const imageResult: any = await uploadImages({ id: newId, formData });
       if (imageResult?.error) {
         setPhotoUploadError(
+          imageResult.error?.errors?.images?.[0] ||
+          imageResult.error?.errors?.file?.[0] ||
           imageResult.error?.message ||
             'The property was created, but its photos could not be uploaded. Open the listing to retry.'
         );
@@ -177,15 +210,15 @@ const CompanyAddPropertyCreate = () => {
       setStep('success');
       return;
     }
-    if (selectedAgentId == null) {
+    if (selectedAgentIds.length === 0) {
       // Left with the company account, already the default from
       // creation, so there's nothing to send.
       setStep('success');
       return;
     }
-    const result: any = await reassignAgent({ id: createdId, agent_user_id: selectedAgentId });
+    const result: any = await setPropertyRealtors({ id: createdId, agent_user_ids: selectedAgentIds });
     if (result?.error) {
-      setAssignError(result.error?.message || 'Could not assign this property to that realtor.');
+      setAssignError(result.error?.message || 'Could not update the realtors assigned to this property.');
       return;
     }
     setStep('success');
@@ -213,9 +246,15 @@ const CompanyAddPropertyCreate = () => {
                 </div>
               )}
 
+              {photoUploadError && (
+                <p role="alert" className="mb-4 text-sm text-red-700">{photoUploadError}</p>
+              )}
+
+              <p className="mb-3 text-xs text-gray-500">JPG, PNG, or WEBP; up to 2 MB per image.</p>
+
               <div className="grid gap-4 mb-8">
                 <div className="relative">
-                  <input type="file" accept="image/*" ref={mainImageInputRef} onChange={onMainImageChange} className="hidden" />
+                  <input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" ref={mainImageInputRef} onChange={onMainImageChange} className="hidden" />
                   <div
                     onClick={() => mainImageInputRef.current?.click()}
                     className="relative flex aspect-video w-full cursor-pointer items-center justify-center overflow-hidden rounded-lg border-2 border-dashed border-gray-300 bg-gray-50 transition-colors hover:border-green-500"
@@ -245,7 +284,7 @@ const CompanyAddPropertyCreate = () => {
                     <div key={index} className="relative">
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                         ref={additionalImageRefs[index]}
                         onChange={(e) => onAdditionalImageChange(e, index)}
                         className="hidden"
@@ -280,7 +319,7 @@ const CompanyAddPropertyCreate = () => {
               <div>
                 <h2 className="text-lg font-semibold text-gray-900 mb-2">Property Details</h2>
                 <p className="text-sm text-gray-500 mb-6">
-                  New listings go live only after admin review. This submits your listing for approval, and it won't publish instantly.
+                  Company listings are approved automatically when submitted.
                 </p>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
@@ -422,9 +461,9 @@ const CompanyAddPropertyCreate = () => {
         <main className="flex-1 p-4 sm:p-6 bg-gray-50 overflow-auto">
           <div className="max-w-4xl mx-auto bg-white rounded-xl border border-gray-100 shadow-sm p-6 sm:p-8 space-y-8">
             <div>
-              <h2 className="text-xl font-bold text-gray-900">Assign Property to a Realtor</h2>
+              <h2 className="text-xl font-bold text-gray-900">Assign Realtors</h2>
               <p className="text-sm text-gray-400 mt-1">
-                Optional, hand this listing to someone on your roster, or leave it with your company account.
+                Optional. Select one or more realtors from your roster, or leave the listing under your company.
               </p>
             </div>
 
@@ -462,25 +501,19 @@ const CompanyAddPropertyCreate = () => {
               </div>
             ) : (
               <div className="flex gap-4 flex-wrap">
-                <button
-                  onClick={() => setSelectedAgentId(null)}
-                  className={`flex flex-col items-center gap-2 p-4 rounded-xl border-2 w-36 transition-all ${
-                    selectedAgentId === null ? 'border-green-500 bg-green-50' : 'border-gray-200 bg-white hover:border-gray-300'
-                  }`}
-                >
-                  <div className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center text-gray-400 text-xs font-medium">
-                    Company
-                  </div>
-                  <span className="text-xs font-medium text-gray-700 text-center">Keep with company</span>
-                </button>
                 {(roster || []).map((agent: any) => {
                   const avatar = imageUrl(agent.avatar_path);
+                  const selected = selectedAgentIds.includes(agent.user_id);
                   return (
                     <button
                       key={agent.user_id}
-                      onClick={() => setSelectedAgentId(agent.user_id)}
-                      className={`flex flex-col items-center gap-2 p-4 rounded-xl border-2 w-36 transition-all ${
-                        selectedAgentId === agent.user_id ? 'border-green-500 bg-green-50' : 'border-gray-200 bg-white hover:border-gray-300'
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setSelectedAgentIds((current) =>
+                        selected ? current.filter((id) => id !== agent.user_id) : [...current, agent.user_id]
+                      )}
+                      className={`flex flex-col items-center gap-2 p-4 rounded-xl border-2 w-36 transition-colors ${
+                        selected ? 'border-green-500 bg-green-50' : 'border-gray-200 bg-white hover:border-gray-300'
                       }`}
                     >
                       {avatar ? (
@@ -491,6 +524,7 @@ const CompanyAddPropertyCreate = () => {
                         </div>
                       )}
                       <span className="text-xs font-medium text-gray-700 text-center truncate w-full">{agent.full_name}</span>
+                      <span className="text-xs text-gray-500">{selected ? 'Selected' : 'Select'}</span>
                     </button>
                   );
                 })}
@@ -522,12 +556,12 @@ const CompanyAddPropertyCreate = () => {
             <div className="w-16 h-16 bg-green-500 rounded-2xl flex items-center justify-center shadow-lg mb-4">
               <CheckCircle className="w-9 h-9 text-white" strokeWidth={2} />
             </div>
-            <h3 className="text-lg font-bold text-gray-900 mb-1">Submitted</h3>
+            <h3 className="text-lg font-bold text-gray-900 mb-1">Property published</h3>
             <p className="text-sm text-gray-400 mb-1">
-              &ldquo;{title || 'Your property'}&rdquo; has been sent for admin review.
+              &ldquo;{title || 'Your property'}&rdquo; has been approved automatically.
             </p>
             <p className="text-xs text-gray-400 mb-5">
-              It won't appear publicly until it's approved. You'll see it under Property Management with a Pending status.
+              It is now available publicly and will appear under Property Management.
             </p>
             {photoUploadError && (
               <div role="alert" className="mb-5 w-full rounded-lg border border-red-200 bg-red-50 p-3 text-left">
