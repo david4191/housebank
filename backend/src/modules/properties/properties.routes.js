@@ -7,7 +7,7 @@ const response = require('../../utils/response');
 const { logger } = require('../../utils/logger');
 const { requireAuth, requireRole } = require('../../middleware/auth');
 const { enforce } = require('../../utils/rateLimiter');
-const { uploadPropertyImages, storeImage } = require('../../utils/fileUpload');
+const { uploadPropertyImages, storeImage, deletePropertyImage } = require('../../utils/fileUpload');
 const Property = require('../../models/Property');
 const PropertyImage = require('../../models/PropertyImage');
 const Company = require('../../models/Company');
@@ -269,6 +269,33 @@ router.post(
     await PropertyImage.setPrimary(id, primaryImageId);
 
     return response.created(res, stored, 'Images uploaded.');
+  })
+);
+
+/** DELETE /properties/:id/images/:imageId (protected — owner or company roster) */
+router.delete(
+  '/:id/images/:imageId',
+  requireAuth,
+  requireRole('agent', 'company'),
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const imageId = Number(req.params.imageId);
+    await authorizeOwnerOrAdmin(req, id, true);
+
+    const images = await PropertyImage.forProperty(id);
+    const image = images.find((entry) => Number(entry.id) === imageId);
+    if (!image) return response.notFound(res, 'Property image not found.');
+
+    const removed = await PropertyImage.remove(id, imageId);
+    if (!removed) return response.notFound(res, 'Property image not found.');
+
+    const remainingImages = await PropertyImage.forProperty(id);
+    if (remainingImages.length && !remainingImages.some((entry) => Number(entry.is_primary) === 1)) {
+      await PropertyImage.setPrimary(id, remainingImages[0].id);
+    }
+
+    await deletePropertyImage(image.file_path);
+    return response.success(res, null, 'Property image deleted.');
   })
 );
 

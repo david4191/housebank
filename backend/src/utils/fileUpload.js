@@ -123,6 +123,36 @@ async function storeImage(buffer, subfolder) {
   return path.posix.join('uploads', subfolder, filename);
 }
 
+async function deletePropertyImage(filePath) {
+  const normalizedPath = filePath.replace(/\\/g, '/');
+  const prefix = 'uploads/properties/';
+  if (!normalizedPath.startsWith(prefix)) {
+    const err = new Error('Stored property image path is invalid.');
+    err.status = 500;
+    throw err;
+  }
+
+  const targetPath = path.resolve(PUBLIC_UPLOADS_DIR, normalizedPath.slice('uploads/'.length));
+  const relativePath = path.relative(PUBLIC_UPLOADS_DIR, targetPath);
+  if (
+    !relativePath
+    || relativePath === '..'
+    || relativePath.startsWith(`..${path.sep}`)
+    || path.isAbsolute(relativePath)
+  ) {
+    const err = new Error('Stored property image path is invalid.');
+    err.status = 500;
+    throw err;
+  }
+
+  try {
+    await fs.promises.unlink(targetPath);
+  } catch (err) {
+    if (err.code === 'ENOENT') return;
+    throw err;
+  }
+}
+
 /**
  * Store a PRIVATE/sensitive document (government ID, CAC certificate,
  * title deed, proof of payment). Lands under storage/ — outside the web
@@ -159,6 +189,7 @@ module.exports = {
   upload,
   uploadPropertyImages,
   storeImage,
+  deletePropertyImage,
   storeDocument,
   PUBLIC_UPLOADS_DIR,
   STORAGE_ROOT,

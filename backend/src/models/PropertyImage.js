@@ -17,6 +17,14 @@ async function setPrimary(propertyId, imageId) {
   );
 }
 
+async function remove(propertyId, imageId) {
+  const [result] = await pool.execute(
+    'DELETE FROM property_images WHERE property_id = ? AND id = ?',
+    [propertyId, imageId]
+  );
+  return result.affectedRows > 0;
+}
+
 async function forProperty(propertyId) {
   const [rows] = await pool.execute(
     'SELECT * FROM property_images WHERE property_id = ? ORDER BY is_primary DESC, sort_order ASC',
@@ -32,4 +40,4 @@ async function countForProperty(propertyId) {
   return rows[0].total;
 }
 
-module.exports = { add, setPrimary, forProperty, countForProperty };
+module.exports = { add, setPrimary, remove, forProperty, countForProperty };

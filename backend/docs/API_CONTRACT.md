@@ -121,8 +121,15 @@ Required: `property_type_id, listing_type, title, price, address, city, state`.
 Optional: `description, bedrooms, bathrooms, size_sqm, latitude, longitude`.
 Always created as `status = pending`.
 
-### `POST /properties/:id/images` (protected — owner only)
-Multipart, field name `images` (multiple), max 15 per property.
+### `POST /properties/:id/images` (protected — agent/company owner)
+Multipart, field name `images` (multiple), max 15 per property. For company
+listings, the company may manage images across its roster's properties. The
+first photo in each upload becomes the cover image.
+
+### `DELETE /properties/:id/images/:imageId` (protected — agent/company owner)
+Deletes the matching property image and its stored file. A company can delete
+images from properties belonging to its roster. If the cover image is deleted,
+the next remaining image becomes the cover.
 
 ### `PUT /properties/:id` (protected — owner only)
 Partial update. **Editing an already-approved listing resets it to `pending`.**

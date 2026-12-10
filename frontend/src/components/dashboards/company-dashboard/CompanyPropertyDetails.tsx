@@ -2,9 +2,9 @@
 import { getMediaUrl } from '../../../utils/mediaUrl.ts';
 import { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { MapPin, Bed, Bath, Square, Eye, AlertTriangle, ArrowLeft, Phone, Pencil } from 'lucide-react';
+import { MapPin, Bed, Bath, Square, Eye, AlertTriangle, ArrowLeft, Phone, Pencil, Trash2 } from 'lucide-react';
 import CustomerHeader from './CustomerHeader';
-import { useGetMyPropertyQuery } from '../../../redux/housebank.ts';
+import { useDeletePropertyImageMutation, useGetMyPropertyQuery } from '../../../redux/housebank.ts';
 import PropertyImageUploader from '../PropertyImageUploader';
 import CompanyEditPropertyModal from './CompanyEditPropertyModal';
 
@@ -58,6 +58,7 @@ interface AssignedRealtor {
 }
 
 interface PropertyImage {
+  id: number;
   file_path: string;
 }
 
@@ -84,6 +85,8 @@ const CompanyPropertyDetailsPage = () => {
   const navigate = useNavigate();
   const [activeImage, setActiveImage] = useState(0);
   const [editing, setEditing] = useState(false);
+  const [imageDeleteError, setImageDeleteError] = useState<string | null>(null);
+  const [deletePropertyImage, { isLoading: deletingImage }] = useDeletePropertyImageMutation();
 
   const { data: property, isLoading, isError } = useGetMyPropertyQuery(id as string, { skip: !id });
 
@@ -115,9 +118,23 @@ const CompanyPropertyDetailsPage = () => {
     );
   }
 
-  const images: string[] = ((property.images || []) as PropertyImage[])
-    .map((img) => imageUrl(img.file_path))
-    .filter((u: string | null): u is string => !!u);
+  const images = ((property.images || []) as PropertyImage[])
+    .map((image) => ({ ...image, src: imageUrl(image.file_path) }))
+    .filter((image): image is PropertyImage & { src: string } => !!image.src);
+  const activeImageIndex = Math.min(activeImage, Math.max(images.length - 1, 0));
+
+  const handleDeleteImage = async () => {
+    const image = images[activeImageIndex];
+    if (!image || !window.confirm(`Delete image ${activeImageIndex + 1} of ${images.length}?`)) return;
+
+    setImageDeleteError(null);
+    try {
+      await deletePropertyImage({ propertyId: id!, imageId: image.id }).unwrap();
+      setActiveImage(0);
+    } catch {
+      setImageDeleteError('Unable to delete this image. Please try again.');
+    }
+  };
 
   const realtorName: string | null = property.lister_name || null;
   const assignedRealtors: AssignedRealtor[] = property.realtors?.length
@@ -146,19 +163,31 @@ const CompanyPropertyDetailsPage = () => {
                 {images.length > 0 ? (
                   <div className="space-y-2 p-2">
                     <div className="relative h-72 sm:h-80 bg-gray-200 rounded-lg overflow-hidden">
-                      <img src={images[activeImage]} alt={property.title} className="w-full h-full object-cover" />
+                      <img src={images[activeImageIndex].src} alt={property.title} className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={handleDeleteImage}
+                        disabled={deletingImage}
+                        aria-label={`Delete image ${activeImageIndex + 1}`}
+                        title="Delete selected image"
+                        className="absolute right-3 top-3 inline-flex h-11 w-11 items-center justify-center rounded-full bg-red-600 text-white shadow hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        <Trash2 className="h-5 w-5" />
+                      </button>
                     </div>
                     {images.length > 1 && (
                       <div className="flex gap-2 overflow-x-auto">
-                        {images.map((src, i) => (
+                        {images.map((image, i) => (
                           <button
-                            key={i}
+                            key={image.id}
+                            type="button"
                             onClick={() => setActiveImage(i)}
+                            aria-label={`Show image ${i + 1}`}
                             className={`flex-shrink-0 w-20 h-16 rounded-lg overflow-hidden border-2 ${
-                              i === activeImage ? 'border-green-600' : 'border-transparent'
+                              i === activeImageIndex ? 'border-green-600' : 'border-transparent'
                             }`}
                           >
-                            <img src={src} alt={`${property.title} view ${i + 1}`} className="w-full h-full object-cover" />
+                            <img src={image.src} alt={`${property.title} view ${i + 1}`} className="w-full h-full object-cover" />
                           </button>
                         ))}
                       </div>
@@ -169,6 +198,7 @@ const CompanyPropertyDetailsPage = () => {
                 )}
 
                 <PropertyImageUploader propertyId={id!} />
+                {imageDeleteError && <p role="alert" className="px-4 pb-4 text-sm text-red-700">{imageDeleteError}</p>}
 
                 <div className="p-4 sm:p-6">
                   <div className="flex items-start justify-between mb-4 flex-wrap gap-3">

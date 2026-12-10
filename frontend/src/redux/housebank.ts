@@ -251,6 +251,19 @@ export const houseBankApi = createApi({
       invalidatesTags: (_result, _error, { id }) => [{ type: 'property', id }, 'properties'],
     }),
 
+    deletePropertyImage: builder.mutation<null, { propertyId: number | string; imageId: number | string }>({
+      query: ({ propertyId, imageId }) => ({
+        url: `properties/${propertyId}/images/${imageId}`,
+        method: 'DELETE',
+      }),
+      transformResponse: (response: Envelope) => response.data,
+      transformErrorResponse: (response) => response.data as Envelope,
+      invalidatesTags: (_result, _error, { propertyId }) => [
+        { type: 'property', id: propertyId },
+        'properties',
+      ],
+    }),
+
     updateProperty: builder.mutation<any, { id: number | string; body: any }>({
       query: ({ id, body }) => ({ url: `properties/${id}`, method: 'PUT', body }),
       transformResponse: (response: Envelope) => response.data,
@@ -1328,6 +1341,7 @@ export const {
   useGetMyPropertyQuery,
   useCreatePropertyMutation,
   useUploadPropertyImagesMutation,
+  useDeletePropertyImageMutation,
   useUpdatePropertyMutation,
   useSetPropertyRealtorsMutation,
   useDeletePropertyMutation,
