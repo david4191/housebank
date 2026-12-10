@@ -159,7 +159,6 @@ router.get(
     }
     await Property.incrementViews(id);
     property.images = await PropertyImage.forProperty(id);
-    property.realtors = await Property.findRealtors(id);
     return response.success(res, property);
   })
 );
@@ -260,12 +259,14 @@ router.post(
     }
 
     const stored = [];
+    let primaryImageId;
     for (let i = 0; i < files.length; i++) {
       const relativePath = await storeImage(files[i].buffer, 'properties');
-      const isPrimary = existingCount === 0 && i === 0;
-      await PropertyImage.add(id, relativePath, isPrimary, existingCount + i);
+      const imageId = await PropertyImage.add(id, relativePath, i === 0, existingCount + i);
+      if (i === 0) primaryImageId = imageId;
       stored.push(relativePath);
     }
+    await PropertyImage.setPrimary(id, primaryImageId);
 
     return response.created(res, stored, 'Images uploaded.');
   })

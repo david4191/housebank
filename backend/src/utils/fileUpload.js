@@ -9,6 +9,9 @@ const { env } = require('../config/env');
 const { logger } = require('./logger');
 
 const PUBLIC_ROOT = path.join(__dirname, '..', '..', 'public');
+const PUBLIC_UPLOADS_DIR = path.resolve(
+  process.env.PUBLIC_UPLOADS_DIR || path.join(PUBLIC_ROOT, 'uploads')
+);
 const STORAGE_ROOT = path.join(__dirname, '..', '..', 'storage');
 
 const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -92,7 +95,7 @@ async function storeImage(buffer, subfolder) {
 
   const outputExt = detected.mime === 'image/png' ? 'png' : 'jpg';
   const filename = randomFilename(outputExt);
-  const destDir = path.join(PUBLIC_ROOT, 'uploads', subfolder);
+  const destDir = path.join(PUBLIC_UPLOADS_DIR, subfolder);
   const destPath = path.join(destDir, filename);
 
   let outputBuffer;
@@ -152,4 +155,11 @@ async function storeDocument(buffer, subfolder) {
   return destPath;
 }
 
-module.exports = { upload, uploadPropertyImages, storeImage, storeDocument, STORAGE_ROOT };
+module.exports = {
+  upload,
+  uploadPropertyImages,
+  storeImage,
+  storeDocument,
+  PUBLIC_UPLOADS_DIR,
+  STORAGE_ROOT,
+};

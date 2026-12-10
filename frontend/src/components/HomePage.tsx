@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import useAuth from '../hooks/useAuth.tsx';
 import { roleHomePath } from '../context/AuthContext.tsx';
 import houseImage from '../assets/housebank.png';
@@ -298,12 +298,12 @@ const MainContent = () => {
               <p className="text-gray-600 text-sm leading-relaxed mb-4">
                 We connect you directly to the person that knows the most about property for sale, the listing realtor.
               </p>
-              <button className="text-green-700 hover:text-green-800 font-medium text-sm flex items-center space-x-2">
+              <Link to="/explore" className="text-green-700 hover:text-green-800 font-medium text-sm flex items-center space-x-2">
                 <span>Explore</span>
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 8l4 4m0 0l-4 4m4-4H3" />
                 </svg>
-              </button>
+              </Link>
             </div>
 
             {/* Feature 2 */}
@@ -323,12 +323,12 @@ const MainContent = () => {
               <p className="text-gray-600 text-sm leading-relaxed mb-4">
                 We connect you directly to the person that knows the most about property for sale, the listing realtor.
               </p>
-              <button className="text-green-700 hover:text-green-800 font-medium text-sm flex items-center space-x-2">
+              <Link to="/explore" className="text-green-700 hover:text-green-800 font-medium text-sm flex items-center space-x-2">
                 <span>Explore</span>
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 8l4 4m0 0l-4 4m4-4H3" />
                 </svg>
-              </button>
+              </Link>
             </div>
 
             {/* Feature 3 */}
@@ -348,12 +348,12 @@ const MainContent = () => {
               <p className="text-gray-600 text-sm leading-relaxed mb-4">
                 We connect you directly to the person that knows the most about property for sale, the listing realtor.
               </p>
-              <button className="text-green-700 hover:text-green-800 font-medium text-sm flex items-center space-x-2">
+              <Link to="/explore" className="text-green-700 hover:text-green-800 font-medium text-sm flex items-center space-x-2">
                 <span>Explore</span>
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 8l4 4m0 0l-4 4m4-4H3" />
                 </svg>
-              </button>
+              </Link>
             </div>
           </div>
         </div>

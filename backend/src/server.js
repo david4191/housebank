@@ -3,7 +3,6 @@
 const express = require('express');
 const helmet = require('helmet');
 const cors = require('cors');
-const path = require('path');
 
 const { env } = require('./config/env');
 const { logger } = require('./utils/logger');
@@ -11,6 +10,7 @@ const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { verifyMailTransport } = require('./utils/mailer');
 const { verifyDatabaseConnection } = require('./config/db');
 const { ACCESS_COOKIE, REFRESH_COOKIE, cookieValue } = require('./utils/authCookies');
+const { PUBLIC_UPLOADS_DIR } = require('./utils/fileUpload');
 
 const authRoutes = require('./modules/auth/auth.routes');
 const propertyRoutes = require('./modules/properties/properties.routes');
@@ -123,7 +123,7 @@ app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 // covers. Sensitive documents (ID scans, CAC certs, payment proofs)
 // live under storage/, outside this static mount, and are never served
 // from here — see docs/ROADMAP.md for the planned gated download route.
-app.use('/uploads', express.static(path.join(__dirname, '..', 'public', 'uploads'), {
+app.use('/uploads', express.static(PUBLIC_UPLOADS_DIR, {
   setHeaders(res) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
   },

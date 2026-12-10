@@ -10,6 +10,13 @@ async function add(propertyId, filePath, isPrimary, sortOrder) {
   return result.insertId;
 }
 
+async function setPrimary(propertyId, imageId) {
+  await pool.execute(
+    'UPDATE property_images SET is_primary = CASE WHEN id = ? THEN 1 ELSE 0 END WHERE property_id = ?',
+    [imageId, propertyId]
+  );
+}
+
 async function forProperty(propertyId) {
   const [rows] = await pool.execute(
     'SELECT * FROM property_images WHERE property_id = ? ORDER BY is_primary DESC, sort_order ASC',
@@ -25,4 +32,4 @@ async function countForProperty(propertyId) {
   return rows[0].total;
 }
 
-module.exports = { add, forProperty, countForProperty };
+module.exports = { add, setPrimary, forProperty, countForProperty };

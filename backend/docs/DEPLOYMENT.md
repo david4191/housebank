@@ -131,7 +131,22 @@ VITE_APP_BACKEND_HOST=https://api.yourdomain.com/
 
 matches `src/redux/housebank.ts`'s `baseUrl: import.meta.env.VITE_APP_BACKEND_HOST`.
 
-## 8. Verify
+## 8. Keep uploaded images persistent
+
+Property photos and other public uploads are written to `public/uploads` by
+default. On hosts with an ephemeral application filesystem (such as Render),
+attach a persistent disk (for example, mounted at `/var/data`) and set:
+
+```
+PUBLIC_UPLOADS_DIR=/var/data/uploads
+```
+
+The backend serves `/uploads/*` from that same directory. Existing image
+records in the database are not copied automatically; re-upload any photos
+whose files were lost when the service filesystem was replaced. The first
+photo in each new upload becomes the property's cover image.
+
+## 9. Verify
 
 ```
 curl https://api.yourdomain.com/properties/types
